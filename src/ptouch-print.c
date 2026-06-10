@@ -54,6 +54,7 @@ char *save_png=NULL;
 int verbose=0;
 int fontsize=0;
 bool debug=false;
+bool chain=false;
 
 /* --------------------------------------------------------------------
    -------------------------------------------------------------------- */
@@ -371,6 +372,7 @@ void usage(char *progname)
 	printf("\t--cutmark\t\tPrint a mark where the tape should be cut\n");
 	printf("\t--fontsize\t\tManually set fontsize\n");
 	printf("\t--pad <n>\t\tAdd n pixels padding (blank tape)\n");
+	printf("\t--chain\t\t\tprint each --image as its own auto-cut page\n");
 	exit(1);
 }
 
@@ -426,6 +428,8 @@ int parse_args(int argc, char **argv)
 				}
 				i++;
 			}
+		} else if (strcmp(&argv[i][1], "-chain") == 0) {
+			chain=true;
 		} else if (strcmp(&argv[i][1], "-version") == 0) {
 			printf(_("ptouch-print version %s by Dominic Radermacher\n"), VERSION);
 			exit(0);
@@ -442,6 +446,8 @@ int main(int argc, char *argv[])
 	char *line[MAX_LINES];
 	gdImage *im=NULL;
 	gdImage *out=NULL;
+	gdImage *pages[256];
+	int npages=0;
 	ptouch_dev ptdev=NULL;
 
 	setlocale(LC_ALL, "");
@@ -497,8 +503,16 @@ int main(int argc, char *argv[])
 				printf(_("failed to load image file\n"));
 				return 1;
 			}
-			out=img_append(out, im);
-			gdImageDestroy(im);
+			if (chain) {
+				if (npages < 256) {
+					pages[npages++] = im;	/* printed as its own page */
+				} else {
+					gdImageDestroy(im);
+				}
+			} else {
+				out=img_append(out, im);
+				gdImageDestroy(im);
+			}
 			im = NULL;
 		} else if (strcmp(&argv[i][1], "-text") == 0) {
 			for (lines=0; (lines < MAX_LINES) && (i < argc); lines++) {
@@ -530,11 +544,27 @@ int main(int argc, char *argv[])
 			im = NULL;
 		} else if (strcmp(&argv[i][1], "-debug") == 0) {
 			debug = true;
+		} else if (strcmp(&argv[i][1], "-chain") == 0) {
+			chain = true;
 		} else {
 			usage(argv[0]);
 		}
 	}
-	if (out) {
+	if (chain && npages > 0) {
+		/* chain printing: each label is its own page, the printer auto-cuts
+		   between them sharing the head-to-cutter gap (Brother-app behavior) */
+		ptouch_autocut(ptdev);
+		for (int p=0; p<npages; p++) {
+			print_img(ptdev, pages[p]);
+			if (p < npages-1) {
+				ptouch_ff(ptdev);	/* page feed; firmware cuts between */
+			} else if (ptouch_eject(ptdev) != 0) {	/* final cut + eject */
+				printf(_("ptouch_eject() failed\n"));
+				return -1;
+			}
+			gdImageDestroy(pages[p]);
+		}
+	} else if (out) {
 		if (save_png) {
 			write_png(out, save_png);
 		} else {

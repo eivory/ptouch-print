@@ -221,6 +221,19 @@ int ptouch_eject(ptouch_dev ptdev)
 	return ptouch_send(ptdev, (uint8_t *)cmd, strlen(cmd));
 }
 
+/* enable auto-cut and cut after every label (chain printing) */
+int ptouch_autocut(ptouch_dev ptdev)
+{
+	/* 1B 69 4D 40 = ESC i M (various mode), bit 6 (0x40) = auto cut */
+	uint8_t various[]={0x1b, 0x69, 0x4d, 0x40};
+	/* 1B 69 41 01 = ESC i A = cut every 1 label */
+	uint8_t cuteach[]={0x1b, 0x69, 0x41, 0x01};
+	if (ptouch_send(ptdev, various, sizeof(various)) != 0) {
+		return -1;
+	}
+	return ptouch_send(ptdev, cuteach, sizeof(cuteach));
+}
+
 void ptouch_rawstatus(uint8_t raw[32])
 {
 	fprintf(stderr, _("debug: dumping raw status bytes\n"));
